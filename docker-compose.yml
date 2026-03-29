@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  sme-docassist:
+    # Build from our Dockerfile in current directory
+    build: .
+    
+    # Container name
+    container_name: sme-docassist
+    
+    # Map port 8501 on host to 8501 in container
+    ports:
+      - "8501:8501"
+    
+    # Pass API keys from .env file into the container
+    env_file:
+      - .env
+    
+    # Mount chroma_db so it persists between container restarts
+    # Without this, vector store is lost every time container stops
+    volumes:
+      - ./chroma_db:/app/chroma_db
+    
+    # Always restart if container crashes
+    restart: unless-stopped
