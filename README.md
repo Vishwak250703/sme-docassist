@@ -94,11 +94,19 @@ sme-docassist/
 │   ├── app.py              # Streamlit UI v1 (pre-loaded PDF)
 │   └── app_v2.py           # Streamlit UI v2 (PDF upload)
 ├── data/
-│   ├── raw/                # Input PDFs go here
+│   ├── raw/                # Add your PDF files here (not tracked in Git)
 │   └── processed/          # Reserved for future use
+├── screenshots/            # App demo screenshots
+│   ├── 01_welcome_screen.png
+│   ├── 02_pdf_uploaded.png
+│   ├── 03_german_question.png
+│   ├── 04_english_question.png
+│   └── 05_source_chunks.png
 ├── notebooks/              # Experiments and exploration
 ├── tests/                  # Unit tests
 ├── chroma_db/              # Auto-generated vector store (gitignored)
+├── Dockerfile              # Container recipe
+├── docker-compose.yml      # Container run configuration
 ├── .env                    # API keys (gitignored)
 ├── .env.example            # Template for required keys
 ├── requirements.txt        # Python dependencies
@@ -148,7 +156,11 @@ Get your free keys:
 
 ### 5. Add a PDF document
 
-Place any PDF inside `data/raw/`. A sample German document is included.
+Place any PDF inside `data/raw/` folder — this folder is not tracked
+in Git for privacy reasons. Any German or English business document works.
+
+> **Note:** The app also supports direct PDF upload through the UI (v2).
+> No PDF in `data/raw/` is required to run `app_v2.py`.
 
 ### 6. Build the vector store
 ```bash
@@ -169,6 +181,24 @@ python -m streamlit run src/app_v2.py
 Open your browser at `http://localhost:8501`
 
 ---
+## 📸 Screenshots
+
+### Welcome Screen — Upload your PDF to get started
+![Welcome Screen](screenshots/01_welcome_screen.png)
+
+### PDF Uploaded — Document ready for questions
+![PDF Uploaded](screenshots/02_pdf_uploaded.png)
+
+### German Question — Answers in German
+![German Question](screenshots/03_german_question.png)
+
+### English Question — Answers in English
+![English Question](screenshots/04_english_question.png)
+
+### Source Chunks — Full transparency on retrieved context
+![Source Chunks](screenshots/05_source_chunks.png)
+
+
 
 ## 💬 Sample Prompts to Try
 
