@@ -1,3 +1,12 @@
+---
+title: SMEDocAssist
+emoji: 📄
+colorFrom: blue
+colorTo: green
+sdk: docker
+pinned: false
+app_port: 8501
+---
 # 📄 SMEDocAssist
 
 > A Retrieval-Augmented Generation (RAG) assistant that answers business questions from German PDF documents — in German or English.
