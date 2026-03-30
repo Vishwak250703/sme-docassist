@@ -21,3 +21,6 @@ chroma_db/
 # OS files
 .DS_Store
 Thumbs.db
+
+# PDF files — stored separately, not in Git
+data/raw/*.pdf
