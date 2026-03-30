@@ -127,8 +127,16 @@ if uploaded_file:
     )
     current_doc = uploaded_file.name
 else:
-    rag_chain, vector_store = get_default_rag_chain()
-    current_doc = "sample_german_doc.pdf"
+    # Check if default PDF exists
+    default_pdf = Path(__file__).parent.parent / "data" / "raw" / "sample_german_doc.pdf"
+    if default_pdf.exists():
+        rag_chain, vector_store = get_default_rag_chain()
+        current_doc = "sample_german_doc.pdf"
+    else:
+        # No PDF available — ask user to upload
+        rag_chain = None
+        vector_store = None
+        current_doc = None
 
 
 # ── Initialize chat history ────────────────────────────────────────────────────
@@ -137,13 +145,18 @@ if "current_doc" not in st.session_state:
     st.session_state.current_doc = None
 
 if st.session_state.current_doc != current_doc:
-    # Document changed — reset chat history
     st.session_state.current_doc = current_doc
     st.session_state.messages = []
-    st.session_state.messages.append({
-        "role": "assistant",
-        "content": f"👋 Hello! I'm SMEDocAssist v2. I'm ready to answer questions about **{current_doc}** — in German or English!"
-    })
+    if current_doc:
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": f"👋 Hello! I'm SMEDocAssist v2. I'm ready to answer questions about **{current_doc}** — in German or English!"
+        })
+    else:
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": "👋 Hello! I'm SMEDocAssist v2. Please upload a PDF document using the sidebar to get started!"
+        })
 
 
 # ── Display chat history ───────────────────────────────────────────────────────
@@ -153,6 +166,10 @@ for message in st.session_state.messages:
 
 
 # ── Chat input ─────────────────────────────────────────────────────────────────
+if rag_chain is None:
+    st.warning("👆 Please upload a PDF document using the sidebar to get started!")
+    st.stop()
+
 if prompt := st.chat_input("Ask a question about the document..."):
 
     # Show user message
