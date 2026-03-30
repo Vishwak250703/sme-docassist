@@ -24,7 +24,9 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 # ── Copy project files into container ─────────────────────────────────────────
 COPY src/ ./src/
+# Copy data folder if it exists (may be empty — PDFs added at runtime)
 COPY data/ ./data/
+RUN mkdir -p /app/data/raw /app/data/processed
 
 # ── Expose Streamlit port ──────────────────────────────────────────────────────
 # Streamlit runs on 8501 by default
