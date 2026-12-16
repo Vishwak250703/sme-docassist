@@ -1,143 +1,114 @@
 """
-ingest.py — Document Loading and Chunking
+ingest.py — PDF → page-aware, deduplicated chunks.
 
-This is the FIRST step in the RAG pipeline.
-It reads PDF files from disk, splits them into smaller chunks,
-and returns those chunks so they can be embedded later.
-
-Why chunking? LLMs have a context window limit. You can't send
-a 50-page PDF to an LLM all at once. Instead, you split it into
-small pieces, embed each piece, and only retrieve the relevant ones.
+v3 changes vs. v1/v2:
+- Text is extracted PER PAGE and every chunk keeps its page number, so answers can
+  cite "Geschaeftsbericht.pdf, S. 4" instead of "page unknown".
+- Each chunk gets a deterministic ID (file hash + page + position). Uploading the same
+  file twice no longer creates duplicate vectors.
+- Pages without extractable text are counted, so the UI can warn about scanned PDFs.
 """
 
-import os
-from pathlib import Path  # Better than os.path for file handling in Python 3
+import hashlib
+import logging
+from dataclasses import dataclass, field
 
-# PyMuPDF is imported as 'fitz' — this is the standard way
-# It's faster and more accurate than pypdf for text extraction
-import fitz  # pip install pymupdf
-
-# LangChain's text splitter — handles the chunking logic for us
+import pymupdf
+from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-# LangChain's document format — a simple wrapper around text + metadata
-# Every chunk becomes a Document object: { page_content: "...", metadata: {...} }
-from langchain_core.documents import Document
+from config import settings
 
-def load_pdf(file_path: str) -> str:
-    """
-    Reads a PDF file and returns all its text as a single string.
-
-    Args:
-        file_path: Full path to the PDF file
-
-    Returns:
-        A single string containing all text from all pages
-    """
-    # Open the PDF with PyMuPDF
-    doc = fitz.open(file_path)
-
-    full_text = ""  # We'll accumulate text here
-
-    for page_num in range(len(doc)):          # Loop through every page
-        page = doc.load_page(page_num)        # Load the page
-        text = page.get_text("text")          # Extract plain text from page
-        full_text += f"\n--- Page {page_num + 1} ---\n"  # Add page marker
-        full_text += text                     # Append the page text
-
-    doc.close()  # Always close the file when done
-    return full_text
+log = logging.getLogger(__name__)
 
 
-def split_text_into_chunks(text: str, source_filename: str) -> list[Document]:
-    """
-    Splits a large text string into smaller overlapping chunks.
-    Returns a list of LangChain Document objects.
+class IngestionError(ValueError):
+    """Raised for files we refuse to process (too big, encrypted, not a PDF...)."""
 
-    Args:
-        text:            The full text string extracted from a PDF
-        source_filename: The name of the PDF (stored as metadata)
 
-    Returns:
-        A list of Document objects, each containing one chunk
-    """
-    # RecursiveCharacterTextSplitter tries to split at paragraph breaks first,
-    # then sentences, then words — smarter than splitting every N characters
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=500,       # Each chunk is at most 500 characters
-        chunk_overlap=50,     # 50 characters overlap between consecutive chunks
-                              # so context isn't lost at chunk boundaries
-        length_function=len,  # Use character count for simplicity
+@dataclass
+class IngestResult:
+    filename: str
+    file_hash: str
+    pages: int
+    empty_pages: int
+    chunks: list[Document] = field(default_factory=list)
+
+    @property
+    def looks_scanned(self) -> bool:
+        # If most pages have no text layer, the PDF is almost certainly a scan
+        return self.pages > 0 and self.empty_pages / self.pages > 0.5
+
+
+def file_hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _splitter() -> RecursiveCharacterTextSplitter:
+    # Paragraph → line → sentence → word boundaries, in that order of preference
+    return RecursiveCharacterTextSplitter(
+        chunk_size=settings.chunk_size,
+        chunk_overlap=settings.chunk_overlap,
+        separators=["\n\n", "\n", ". ", "; ", ", ", " ", ""],
     )
 
-    # Split the text — returns a list of raw strings
-    raw_chunks = splitter.split_text(text)
 
-    # Wrap each string in a LangChain Document object
-    # metadata stores WHERE the chunk came from — important for citations later
-    documents = [
-        Document(
-            page_content=chunk,
-            metadata={"source": source_filename}  # Track the source file
-        )
-        for chunk in raw_chunks
-    ]
-
-    return documents
+def _clean(text: str) -> str:
+    # Re-join words hyphenated across line breaks ("Umsatz-\nerlöse" → "Umsatzerlöse")
+    text = text.replace("-\n", "")
+    lines = [ln.strip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
 
 
-def ingest_directory(data_dir: str) -> list[Document]:
-    """
-    Loads ALL PDF files from a directory and returns all chunks combined.
-    This is the main function you'll call from other parts of the project.
+def ingest_pdf_bytes(data: bytes, filename: str) -> IngestResult:
+    """Extract page-tagged chunks from raw PDF bytes (what Streamlit's uploader gives us)."""
+    size_mb = len(data) / 1_048_576
+    if size_mb > settings.max_file_mb:
+        raise IngestionError(f"{filename}: {size_mb:.1f} MB exceeds the {settings.max_file_mb} MB limit.")
 
-    Args:
-        data_dir: Path to the folder containing PDF files (e.g., "data/raw")
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as exc:  # corrupted file, not a PDF, ...
+        raise IngestionError(f"{filename}: could not be opened as a PDF ({exc}).") from exc
 
-    Returns:
-        A flat list of all Document chunks from all PDFs in the folder
-    """
-    data_path = Path(data_dir)
+    with doc:
+        if doc.needs_pass:
+            raise IngestionError(f"{filename}: is password-protected.")
+        if doc.page_count > settings.max_pages_per_file:
+            raise IngestionError(
+                f"{filename}: {doc.page_count} pages exceeds the {settings.max_pages_per_file}-page limit."
+            )
 
-    # Find all PDF files in the directory
-    pdf_files = list(data_path.glob("*.pdf"))
+        fhash = file_hash(data)
+        splitter = _splitter()
+        result = IngestResult(filename=filename, file_hash=fhash, pages=doc.page_count, empty_pages=0)
 
-    if not pdf_files:
-        print(f"⚠️  No PDF files found in: {data_dir}")
-        return []
+        for page_index in range(doc.page_count):
+            text = _clean(doc.load_page(page_index).get_text("text"))
+            if len(text) < 20:
+                result.empty_pages += 1
+                continue
+            for pos, chunk in enumerate(splitter.split_text(text)):
+                page_no = page_index + 1  # humans count pages from 1
+                result.chunks.append(
+                    Document(
+                        page_content=chunk,
+                        metadata={
+                            "source": filename,
+                            "page": page_no,
+                            "file_hash": fhash,
+                            "chunk_id": f"{fhash}-p{page_no}-c{pos}",
+                        },
+                    )
+                )
 
-    all_documents = []  # Collect chunks from all PDFs here
-
-    for pdf_file in pdf_files:
-        print(f"📄 Loading: {pdf_file.name}")
-
-        # Step 1: Extract text from the PDF
-        raw_text = load_pdf(str(pdf_file))
-
-        # Step 2: Split into chunks
-        chunks = split_text_into_chunks(raw_text, source_filename=pdf_file.name)
-
-        print(f"   ✅ Created {len(chunks)} chunks from {pdf_file.name}")
-        all_documents.extend(chunks)  # Add chunks to the master list
-
-    print(f"\n✅ Total chunks across all PDFs: {len(all_documents)}")
-    return all_documents
+    log.info("Ingested %s: %d pages, %d chunks, %d empty pages",
+             filename, result.pages, len(result.chunks), result.empty_pages)
+    return result
 
 
-# This block only runs when you execute this file directly
-# It's a quick test so you can verify ingestion works
-if __name__ == "__main__":
-    # Build the path to data/raw relative to this file's location
-    project_root = Path(__file__).parent.parent
-    raw_data_dir = project_root / "data" / "raw"
+def ingest_pdf_path(path) -> IngestResult:
+    from pathlib import Path
 
-    print(f"Looking for PDFs in: {raw_data_dir}\n")
-
-    # Run the ingestion
-    docs = ingest_directory(str(raw_data_dir))
-
-    # Print the first chunk to visually verify it worked
-    if docs:
-        print("\n--- First chunk preview ---")
-        print(f"Source: {docs[0].metadata['source']}")
-        print(f"Content:\n{docs[0].page_content[:300]}...")
+    p = Path(path)
+    return ingest_pdf_bytes(p.read_bytes(), p.name)
