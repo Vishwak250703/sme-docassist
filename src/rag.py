@@ -125,6 +125,25 @@ def normalize_citations(text: str) -> str:
     return text.translate(_BRACKETS)
 
 
+_PLAIN_CITE_RE = re.compile(r"\[(\d+)\](?!\()")
+
+
+def source_anchor(prefix: str, n: int) -> str:
+    return f"{prefix}-{n}"
+
+
+def link_citations(text: str, prefix: str, valid: set[int]) -> str:
+    """[n] → Markdown link to the source entry with id "{prefix}-{n}" (in-page, same tab).
+
+    Only numbers that exist among the retrieved sources are linked; anything else stays as written.
+    """
+    def repl(m: re.Match) -> str:
+        n = int(m.group(1))
+        return f"[\\[{n}\\]](#{source_anchor(prefix, n)})" if n in valid else m.group(0)
+
+    return _PLAIN_CITE_RE.sub(repl, normalize_citations(text))
+
+
 def is_refusal(answer: str) -> bool:
     a = answer.strip().rstrip(".").lower()
     return a in {NOT_FOUND_DE.rstrip(".").lower(), NOT_FOUND_EN.rstrip(".").lower()}

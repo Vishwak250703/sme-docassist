@@ -4,6 +4,7 @@ app.py — Streamlit UI for SMEDocAssist (single app, replaces app.py v1 + app_v
 Run:  streamlit run src/app.py
 """
 
+import html
 import logging
 import time
 
@@ -11,8 +12,8 @@ import streamlit as st
 
 from config import settings
 from ingest import IngestionError, file_hash, ingest_pdf_bytes, ingest_pdf_path
-from rag import cited_numbers, get_llm, is_refusal, prepare, stream_answer
-from retrieval import KnowledgeBase, default_embeddings
+from rag import cited_numbers, get_llm, is_refusal, link_citations, prepare, source_anchor, stream_answer
+from retrieval import KnowledgeBase, default_embeddings, default_reranker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -32,6 +33,21 @@ def embeddings():
     return default_embeddings()
 
 
+@st.cache_resource(show_spinner="Loading reranking model…")
+def warm_reranker() -> bool:
+    """Load the cross-encoder once per process and run one dummy prediction.
+
+    The first predict() call pays for lazy initialisation (weights to device, tokenizer, kernels);
+    doing it at startup keeps that cost out of the user's first question.
+    """
+    try:
+        default_reranker().predict([("warm-up", "warm-up")])
+        return True
+    except Exception as exc:  # the KB falls back to the fused order if the reranker is unavailable
+        logging.warning("Reranker warm-up failed: %s", exc)
+        return False
+
+
 @st.cache_resource(show_spinner=False)
 def demo_files():
     return [ingest_pdf_path(p) for p in sorted(settings.demo_dir.glob("*.pdf"))]
@@ -47,7 +63,7 @@ def kb() -> KnowledgeBase:
 def reset_session() -> None:
     if "kb" in st.session_state:
         st.session_state.kb.close()
-    for key in ("kb", "messages", "questions_asked"):
+    for key in ("kb", "messages", "questions_asked", "sources_open"):
         st.session_state.pop(key, None)
     # A new widget key is the only way to clear Streamlit's file uploader
     st.session_state.uploader_key = st.session_state.get("uploader_key", 0) + 1
@@ -56,6 +72,12 @@ def reset_session() -> None:
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("questions_asked", 0)
 st.session_state.setdefault("uploader_key", 0)
+# message index → is its sources panel open? Kept outside the widget state, which Streamlit
+# drops whenever a run does not render the widget.
+st.session_state.setdefault("sources_open", {})
+
+if settings.reranker_enabled:
+    warm_reranker()
 
 
 def add_files(results) -> None:
@@ -131,20 +153,46 @@ if kb().is_empty:
     st.stop()
 
 
-def render_sources(chunks, cited: set[int]) -> None:
+def anchor_prefix(msg_idx: int) -> str:
+    return f"src-{msg_idx}"
+
+
+def answer_markdown(text: str, chunks, msg_idx: int) -> str:
+    """Answer text with every [n] turned into a link to its entry in the sources panel."""
+    return link_citations(text, anchor_prefix(msg_idx), {c.n for c in chunks})
+
+
+def _remember_sources_state(msg_idx: int, key: str) -> None:
+    st.session_state.sources_open[msg_idx] = bool(st.session_state[key])
+
+
+def render_sources(chunks, cited: set[int], msg_idx: int) -> None:
+    """Cited sources first, open by default; the open/closed state survives reruns."""
     ordered = sorted(chunks, key=lambda c: (c.n not in cited, c.n))
-    with st.expander(f"📚 Sources ({len(cited) or len(chunks)} cited)"):
+    key = f"sources-{msg_idx}"
+    with st.expander(f"📚 Sources ({len(cited) or len(chunks)} cited)",
+                     expanded=st.session_state.sources_open.get(msg_idx, True),
+                     key=key, on_change=_remember_sources_state, args=(msg_idx, key)):
         for c in ordered:
             mark = "✅" if c.n in cited else "▫️"
-            st.markdown(f"{mark} **[{c.n}] {c.source} — page {c.page}**")
+            # The empty span is the target of the [n] links in the answer. Only our own id and the
+            # escaped file name go through unsafe HTML; document text below is rendered normally.
+            st.markdown(
+                # scroll-margin-top keeps the entry clear of Streamlit's sticky header when a link jumps
+                f'<span id="{source_anchor(anchor_prefix(msg_idx), c.n)}" style="scroll-margin-top: 70px"></span>'
+                f"{mark} **[{c.n}] {html.escape(c.source)} — {c.page_label}**",
+                unsafe_allow_html=True,
+            )
             st.caption(c.doc.page_content[:600] + ("…" if len(c.doc.page_content) > 600 else ""))
 
 
-for m in st.session_state.messages:
+for i, m in enumerate(st.session_state.messages):
     with st.chat_message(m["role"]):
-        st.markdown(m["content"])
         if m.get("chunks"):
-            render_sources(m["chunks"], set(m.get("cited", [])))
+            st.markdown(answer_markdown(m["content"], m["chunks"], i))
+            render_sources(m["chunks"], set(m.get("cited", [])), i)
+        else:
+            st.markdown(m["content"])
         if m.get("meta"):
             st.caption(m["meta"])
 
@@ -176,12 +224,18 @@ if prompt:
             with st.spinner("Searching documents…"):
                 prepared = prepare(prompt, kb(), history, llm)
             t1 = time.perf_counter()
-            text = st.write_stream(stream_answer(prepared, llm))
+            msg_idx = len(st.session_state.messages)  # index this answer will get in the history
+            answer_slot = st.empty()
+            with answer_slot:
+                text = st.write_stream(stream_answer(prepared, llm))
             t2 = time.perf_counter()
 
-            cited = sorted(cited_numbers(text)) if not is_refusal(text) else []
-            if prepared.chunks and not is_refusal(text):
-                render_sources(prepared.chunks, set(cited))
+            refused = is_refusal(text)
+            cited = sorted(cited_numbers(text)) if not refused else []
+            if prepared.chunks and not refused:
+                # Swap the streamed plain text for the version with clickable [n] links
+                answer_slot.markdown(answer_markdown(text, prepared.chunks, msg_idx))
+                render_sources(prepared.chunks, set(cited), msg_idx)
             parts = [f"retrieval {prepared.timings.get('retrieval_ms', 0):.0f} ms"]
             if "rerank_ms" in prepared.timings:
                 parts.append(f"rerank {prepared.timings['rerank_ms']:.0f} ms")

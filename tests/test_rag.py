@@ -142,3 +142,10 @@ def test_prompt_asks_for_scope_and_overall_figure():
 def test_context_labels_pdf_pages(demo_kb):
     chunks, _ = demo_kb.search("Exportanteil", k=1)
     assert f"({chunks[0].source}, PDF page {chunks[0].page})" in rag.format_context(chunks)
+
+
+def test_link_citations():
+    linked = rag.link_citations("A [1], B [1][3], C [9]【2】.", "src-4", {1, 2, 3})
+    assert linked == ("A [\\[1\\]](#src-4-1), B [\\[1\\]](#src-4-1)[\\[3\\]](#src-4-3), "
+                      "C [9][\\[2\\]](#src-4-2).")  # [9] is not a retrieved source → left as text
+    assert rag.link_citations(linked, "src-4", {1, 2, 3}) == linked  # idempotent
