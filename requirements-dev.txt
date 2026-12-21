@@ -2,3 +2,4 @@
 pytest==9.2.0
 ruff==0.17.7
 reportlab==5.1.3
+truststore==0.10.5  # optional: USE_TRUSTSTORE=true on machines with HTTPS-inspecting antivirus/proxy

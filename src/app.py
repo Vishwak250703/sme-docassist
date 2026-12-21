@@ -119,7 +119,7 @@ with st.sidebar:
             "1. PDFs are split into page-tagged chunks\n"
             "2. **Hybrid search**: semantic vectors (ChromaDB) + BM25 keywords, fused with RRF\n"
             "3. Optional multilingual **cross-encoder reranking**\n"
-            "4. **Llama 3.3 70B** (Groq) answers only from the top passages and cites them `[n]`\n"
+            "4. **gpt-oss-120b** (Groq) answers only from the top passages and cites them `[n]`\n"
             "5. Follow-up questions are rewritten using chat history\n\n"
             "Your documents live only in this browser session and are deleted on reset."
         )

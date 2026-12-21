@@ -20,13 +20,28 @@ def _bool(name: str, default: bool) -> bool:
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
+# Opt-in for machines whose HTTPS traffic is re-signed by antivirus or a corporate proxy:
+# verify TLS against the OS certificate store instead of certifi. Off by default, so
+# Docker, CI and the Space are unaffected. Runs at import time, before any HTTP client exists.
+if _bool("USE_TRUSTSTORE", False):
+    import truststore
+
+    truststore.inject_into_ssl()
+
+
 @dataclass(frozen=True)
 class Settings:
     # ── LLM ────────────────────────────────────────────────────────────────────
     groq_api_key: str = os.getenv("GROQ_API_KEY", "")
-    llm_model: str = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
+    llm_model: str = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
     # Cheaper/faster model used automatically if the primary one fails (rate limit, outage)
-    llm_fallback_model: str = os.getenv("LLM_FALLBACK_MODEL", "llama-3.1-8b-instant")
+    llm_fallback_model: str = os.getenv("LLM_FALLBACK_MODEL", "openai/gpt-oss-20b")
+    # gpt-oss models reason before answering: "low" keeps latency down for short factual
+    # answers. The reasoning text itself is always hidden from the answer (see rag.get_llm).
+    llm_reasoning_effort: str = os.getenv("LLM_REASONING_EFFORT", "low")
+    # Eval-only: a judge from a different model family than the generator, so the
+    # faithfulness score is not a model grading its own answers.
+    judge_model: str = os.getenv("JUDGE_MODEL", "qwen/qwen3.8-27b")
     llm_timeout_s: float = float(os.getenv("LLM_TIMEOUT_S", "30"))
     llm_max_retries: int = int(os.getenv("LLM_MAX_RETRIES", "2"))
 
