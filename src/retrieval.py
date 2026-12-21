@@ -33,7 +33,7 @@ from langchain_core.embeddings import Embeddings
 from rank_bm25 import BM25Okapi
 
 from config import settings
-from ingest import IngestResult
+from ingest import IngestResult, retrieval_text
 
 log = logging.getLogger(__name__)
 
@@ -92,7 +92,14 @@ class RetrievedChunk:
 
     @property
     def page(self):
+        """Physical page number (1-based). The eval's gold pages use this."""
         return self.doc.metadata.get("page", "?")
+
+    @property
+    def page_label(self) -> str:
+        """What humans should see: the printed page label if the PDF defines one, else "PDF page N"."""
+        printed = self.doc.metadata.get("page_label")
+        return f"page {printed}" if printed else f"PDF page {self.page}"
 
 
 class KnowledgeBase:
@@ -130,7 +137,7 @@ class KnowledgeBase:
 
     def _rebuild_bm25(self) -> None:
         self._bm25_ids = list(self._docs)
-        corpus = [tokenize(self._docs[i].page_content) for i in self._bm25_ids]
+        corpus = [tokenize(retrieval_text(self._docs[i])) for i in self._bm25_ids]
         self._bm25 = BM25Okapi(corpus) if corpus else None
 
     def close(self) -> None:
@@ -165,7 +172,7 @@ class KnowledgeBase:
     def _rerank(self, query: str, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
         try:
             model = self._reranker or default_reranker()
-            scores = model.predict([(query, c.doc.page_content) for c in chunks])
+            scores = model.predict([(query, retrieval_text(c.doc)) for c in chunks])
         except Exception as exc:  # model download failed, OOM, ... → degrade gracefully
             log.warning("Reranker unavailable, using fused order: %s", exc)
             return chunks

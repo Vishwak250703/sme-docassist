@@ -131,3 +131,14 @@ def test_question_language_matches_every_golden_question():
     golden = json.loads((Path(__file__).resolve().parent.parent / "eval" / "golden_set.json").read_text("utf-8"))
     wrong = [(g["id"], g["question"]) for g in golden if rag.question_language(g["question"]) != g["expected_language"]]
     assert wrong == []
+
+
+def test_prompt_asks_for_scope_and_overall_figure():
+    system = rag.ANSWER_PROMPT.format_messages(context="c", question="q", language="English")[0].content
+    assert "If a figure applies only to a segment, group or year, state that scope" in system
+    assert "give the overall one and mention the scope of the other" in system
+
+
+def test_context_labels_pdf_pages(demo_kb):
+    chunks, _ = demo_kb.search("Exportanteil", k=1)
+    assert f"({chunks[0].source}, PDF page {chunks[0].page})" in rag.format_context(chunks)

@@ -49,3 +49,13 @@ def test_same_file_is_not_indexed_twice(make_kb, report):
 
 def test_empty_kb_returns_nothing(make_kb):
     assert make_kb().search("anything") == ([], {})
+
+
+def test_page_label_display():
+    from langchain_core.documents import Document
+
+    from retrieval import RetrievedChunk
+
+    assert RetrievedChunk(Document("x", metadata={"page": 4, "page_label": ""}), 0).page_label == "PDF page 4"
+    assert RetrievedChunk(Document("x", metadata={"page": 4}), 0).page_label == "PDF page 4"  # pre-v3.1 chunk
+    assert RetrievedChunk(Document("x", metadata={"page": 4, "page_label": "iv"}), 0).page_label == "page iv"
