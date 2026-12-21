@@ -1,27 +1,13 @@
-# Core LLM framework
-langchain
-langchain-community
-langchain-groq
-langchain-core
-langchain-text-splitters
-langchain-huggingface
-langchain-chroma
-
-# Vector database
-chromadb
-
-# Embeddings
-sentence-transformers
-
-# HuggingFace
-huggingface-hub
-
-# Environment variables
-python-dotenv
-
-# Document processing
-pymupdf
-pypdf
-
-# UI
-streamlit
+# Runtime dependencies — pinned so builds are reproducible.
+# (v2's unpinned list let pip pick incompatible LangChain versions → Docker build failed.)
+langchain-core==0.3.86
+langchain-text-splitters==0.3.11
+langchain-groq==0.3.8
+langchain-chroma==0.2.6
+langchain-huggingface==0.3.1
+chromadb==1.5.9
+sentence-transformers==6.3.0
+rank-bm25==0.2.2
+pymupdf==2.2
+streamlit==1.68.0
+python-dotenv==1.2.4

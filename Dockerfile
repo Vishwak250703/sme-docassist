@@ -1,45 +1,37 @@
-# ── Base Image ─────────────────────────────────────────────────────────────────
-# Python 3.11 slim — smaller image size than full Python
+# SMEDocAssist — production image (local Docker + Hugging Face Spaces)
 FROM python:3.11-slim
 
-# ── Set working directory inside the container ─────────────────────────────────
-# All commands after this run from /app
-WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/home/user/.cache/huggingface
 
-# ── Install system dependencies ────────────────────────────────────────────────
-# These are needed by PyMuPDF (fitz) to process PDFs
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+# HF Spaces runs containers as uid 1000 — never run the app as root
+RUN useradd -m -u 1000 user
+WORKDIR /home/user/app
 
-# ── Copy requirements first (Docker layer caching) ────────────────────────────
-# If requirements.txt hasn't changed, Docker skips this step on rebuild
-# This makes rebuilds much faster
+# CPU-only PyTorch first: avoids ~2 GB of CUDA libraries we don't need
+RUN pip install --upgrade pip && \
+    pip install torch --index-url https://download.pytorch.org/whl/cpu
+
 COPY requirements.txt .
+RUN pip install -r requirements.txt
 
-# ── Install Python dependencies ────────────────────────────────────────────────
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+USER user
 
-# ── Copy project files into container ─────────────────────────────────────────
-COPY src/ ./src/
-# Copy data folder if it exists (may be empty — PDFs added at runtime)
-COPY data/ ./data/
-RUN mkdir -p /app/data/raw /app/data/processed
+# Bake the embedding + reranker models into the image → no download on cold start.
+# download_models.py reads the model names from src/config.py (stdlib + python-dotenv only), so
+# copy just that file here: the rest of src/ comes later and code edits keep this layer cached.
+COPY --chown=user scripts/download_models.py scripts/
+COPY --chown=user src/config.py src/
+RUN python scripts/download_models.py
 
-# ── Expose Streamlit port ──────────────────────────────────────────────────────
-# Streamlit runs on 8501 by default
-EXPOSE 8501
+COPY --chown=user src/ src/
+COPY --chown=user data/demo/ data/demo/
+COPY --chown=user .streamlit/ .streamlit/
 
-# ── Health check ──────────────────────────────────────────────────────────────
-# Docker checks this to know if the container is running properly
-HEALTHCHECK CMD curl --fail http://localhost:8501/_stcore/health || exit 1
+EXPOSE 7860
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:7860/_stcore/health')" || exit 1
 
-# ── Start command ──────────────────────────────────────────────────────────────
-# This runs when the container starts
-# --server.address=0.0.0.0 makes it accessible outside the container
-CMD ["python", "-m", "streamlit", "run", "src/app_v2.py", \
-     "--server.port=8501", \
-     "--server.address=0.0.0.0", \
-     "--server.headless=true"]
+CMD ["streamlit", "run", "src/app.py", "--server.port=7860", "--server.address=0.0.0.0"]

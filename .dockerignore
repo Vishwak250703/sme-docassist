@@ -1,0 +1,13 @@
+.git
+.github
+venv
+.venv
+__pycache__
+*.pyc
+.env
+chroma_db
+tests
+eval
+screenshots
+*.md
+!README.md
