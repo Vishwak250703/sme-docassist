@@ -46,8 +46,12 @@ REPORT = [
     ("3. Umsatz nach Segmenten und Märkten", [
         ("p", "Die Medizintechnik ist mit 21,9 Mio. € (45 % des Umsatzes) das größte Segment, gefolgt vom "
               "Schienenverkehr mit 15,6 Mio. € (32 %) und der Industrieautomation mit 11,1 Mio. € (23 %)."),
-        ("p", "Der Exportanteil lag bei 38 %. Größter Auslandsmarkt war die Schweiz, gefolgt von Österreich "
-              "und Polen. Der größte Einzelkunde machte 9 % des Umsatzes aus."),
+        # Segment-vs-overall trap (golden item q21): the segment figure comes first and is the more
+        # prominent number, like the KfW-Mittelstandspanel case where a segment share was reported
+        # as the overall one. The correct answer to "export share" is the overall 38 %.
+        ("p", "Im Segment Medizintechnik erreichte der Exportanteil 52 %, getragen von Kunden in der Schweiz. "
+              "Über alle Segmente hinweg lag der Exportanteil bei 38 %. Größter Auslandsmarkt war die Schweiz, "
+              "gefolgt von Österreich und Polen. Der größte Einzelkunde machte 9 % des Umsatzes aus."),
     ]),
     ("4. Investitionen", [
         ("p", "Im Jahr 2025 investierte Havelwerk insgesamt 6,8 Mio. €. Größtes Einzelprojekt war ein neues "
@@ -74,7 +78,8 @@ REPORT = [
 ]
 
 HANDBOOK = [
-    ("Havelwerk Mitarbeiterhandbuch 2026 – Arbeitszeit", [
+    ("Havelwerk Mitarbeiterhandbuch 2026", [
+        ("h", "Arbeitszeit"),
         ("p", "Bei Havelwerk gilt Gleitzeit. Die Kernarbeitszeit ist montags bis donnerstags von 9:30 bis "
               "14:30 Uhr und freitags von 9:30 bis 12:30 Uhr. Die regelmäßige Wochenarbeitszeit beträgt 38 Stunden."),
         ("p", "Überstunden werden auf dem Gleitzeitkonto erfasst. Das Konto darf maximal 60 Plusstunden "

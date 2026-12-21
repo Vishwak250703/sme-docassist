@@ -121,3 +121,13 @@ def test_acronyms_do_not_decide_language():
     # q20 regression: "IT" in "IT-Support" was counted as English "it" → English answer to a German question
     assert rag.question_language("Unter welcher Durchwahl erreicht man den IT-Support?") == "de"
     assert rag.detect_language("IT HR EBIT") is None
+
+
+def test_question_language_matches_every_golden_question():
+    # Offline, no LLM calls: the golden set's expected_language is the ground truth
+    import json
+    from pathlib import Path
+
+    golden = json.loads((Path(__file__).resolve().parent.parent / "eval" / "golden_set.json").read_text("utf-8"))
+    wrong = [(g["id"], g["question"]) for g in golden if rag.question_language(g["question"]) != g["expected_language"]]
+    assert wrong == []
