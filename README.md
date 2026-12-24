@@ -1,19 +1,9 @@
----
-title: SMEDocAssist
-emoji: 📄
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # 📄 SMEDocAssist
 
 **Ask questions about German business documents — in German or English — and get answers that cite the exact file and page.**
 
 [![CI](https://github.com/Vishwak250703/sme-docassist/actions/workflows/ci.yml/badge.svg)](https://github.com/Vishwak250703/sme-docassist/actions/workflows/ci.yml)
-**Live demo:** _<!-- TODO: add Hugging Face Space URL after first deploy -->_
+**Live demo:** _<!-- TODO: add the Streamlit Community Cloud URL after the first deploy -->_
 
 <!-- TODO: replace with a 30-second GIF of: load demo → ask German question → open sources -->
 
@@ -82,7 +72,7 @@ flowchart LR
 | Keyword search | `rank-bm25` | Exact-term recall for codes, names and numbers |
 | Orchestration | LangChain Core (LCEL) | Streaming, fallbacks and retries out of the box |
 | UI | Streamlit | Chat UI with streaming in one Python file |
-| Ops | Docker, GitHub Actions, Hugging Face Spaces | Tests on every push, auto-deploy on `main` |
+| Ops | GitHub Actions, Streamlit Community Cloud, Docker (self-host) | Tests on every PR; Community Cloud redeploys on every push to `main` |
 
 ## Evaluation
 
@@ -165,12 +155,28 @@ Click **Load demo documents** and try *"Wie hoch war der Umsatz 2025?"*.
 docker compose up --build     # http://localhost:8501
 ```
 
-**Deploy to Hugging Face Spaces.** Create a Docker Space and add the `GROQ_API_KEY` secret there. Then add `HF_TOKEN` and `HF_SPACE` as GitHub repo secrets. Every green CI run on `main` deploys automatically (`.github/workflows/deploy-hf.yml`).
+Instead of `.env` you can put the key in `.streamlit/secrets.toml` (`GROQ_API_KEY = "gsk_…"`); it is git- and docker-ignored. Settings are read from the environment first, then from `st.secrets`.
+
+## Deploy
+
+**Streamlit Community Cloud (the public demo, free).** The app runs from `requirements.txt` directly, with no Docker. It installs CPU-only PyTorch itself.
+
+1. At [share.streamlit.io](https://share.streamlit.io), click **Create app** and deploy from GitHub: repository `Vishwak250703/sme-docassist`, branch `main`, main file path `src/app.py`.
+2. Under **Advanced settings**, choose **Python 3.11** (3.12 also works) and add the secrets:
+   ```toml
+   GROQ_API_KEY = "gsk_…"
+   # optional: MAX_QUESTIONS_PER_SESSION = "5"
+   ```
+3. Deploy. The first start downloads the embedding model and the reranker (about 1 GB), so it takes a few minutes. After that, every push to `main` redeploys the app.
+
+**Memory.** Community Cloud gives an app about 2.7 GB of RAM. Measured locally (float32, 2 threads), the app's model stack peaks at about **2.2 GB**: about 1.1 GB for the embedding model, 0.8 GB for the reranker, and the rest for Python, Streamlit and the indexes, with the demo documents, a 31-page report and four sessions loaded. Each extra session with such a report adds roughly 10 MB. If the app runs out of memory, set `RERANKER_ENABLED = "false"`. That saves about 0.8 GB, at the cost of Hit@1 dropping from 95% to 90% (eval). bfloat16 would halve the weights but made reranking 19× slower on CPU.
+
+**Self-host with Docker.** `docker compose up --build` serves the same app on http://localhost:8501, with both models baked into the image. Pass `GROQ_API_KEY` as an environment variable.
 
 ## Tests
 
 ```powershell
-pytest -q        # 71 tests, fully offline (fake embeddings + fake LLM), ~1 min
+pytest -q        # 75 tests, fully offline (fake embeddings + fake LLM), ~1 min
 ruff check .
 ```
 
@@ -192,8 +198,8 @@ sme-docassist/
 ├── tests/              # pytest suite incl. Streamlit AppTest
 ├── data/demo/          # two fictional company PDFs (generated)
 ├── scripts/            # demo PDF generator, model pre-download
-├── Dockerfile          # CPU torch, non-root, models baked in, port 7860
-└── .github/workflows/  # CI (lint, tests, eval smoke, docker build) + HF deploy
+├── Dockerfile          # self-host image: CPU torch, non-root, models baked in, port 7860
+└── .github/workflows/  # CI: lint, tests, eval smoke test, docker build
 ```
 
 ## Limitations & roadmap
@@ -209,6 +215,7 @@ sme-docassist/
 
 **v3** (production upgrade): fixed the failing Docker build (pinned dependencies), fixed cross-user data leakage, added page citations, hybrid search, reranking, follow-up questions, guardrails, an eval harness, tests, CI/CD and a demo mode. Merged `app.py` and `app_v2.py` into one app.
 **v3.1** (manual test with a real report): section headers in every chunk (PDF outline or heading detection, title-only fallback), running header/footer stripping, scope-aware answers, clickable `[n]` citations with sources shown open, reranker warm-up, printed page labels, the `q21` segment-vs-overall eval trap.
+**Demo hosting**: moved from Hugging Face Docker Spaces (now paid) to Streamlit Community Cloud. Added CPU-only torch in `requirements.txt`, settings from `st.secrets`, and an SQLite fallback for ChromaDB on Debian 11. The Dockerfile stays as the self-host option.
 **v2**: PDF upload. **v1**: single-document RAG prototype.
 
 ---
