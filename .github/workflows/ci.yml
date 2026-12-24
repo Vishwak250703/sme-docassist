@@ -14,10 +14,9 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install (CPU-only torch)
-        run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -r requirements-dev.txt
+      # Same install as Streamlit Community Cloud: requirements.txt brings CPU-only torch itself
+      - name: Install
+        run: pip install -r requirements-dev.txt
       - name: Lint
         run: ruff check .
       - name: Unit tests (offline, fake models)
