@@ -3,9 +3,10 @@
 **Ask questions about German business documents — in German or English — and get answers that cite the exact file and page.**
 
 [![CI](https://github.com/Vishwak250703/sme-docassist/actions/workflows/ci.yml/badge.svg)](https://github.com/Vishwak250703/sme-docassist/actions/workflows/ci.yml)
-**Live demo:** _<!-- TODO: add the Streamlit Community Cloud URL after the first deploy -->_
 
-<!-- TODO: replace with a 30-second GIF of: load demo → ask German question → open sources -->
+🚀 **Live demo:** https://sme-docassist-hmshobtsnidnkjb97mpdle.streamlit.app (may take about a minute to wake up)
+
+![Demo](screenshots/demo.gif)
 
 ---
 
