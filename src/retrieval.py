@@ -26,6 +26,9 @@ import uuid
 from dataclasses import dataclass
 from functools import lru_cache
 
+import sqlite_compat  # noqa: F401  (must run before chromadb is imported)
+
+# isort: split
 import chromadb
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
