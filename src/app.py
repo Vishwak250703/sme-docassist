@@ -10,9 +10,19 @@ import time
 
 import streamlit as st
 
+import demo_cache
 from config import settings
 from ingest import IngestionError, file_hash, ingest_pdf_bytes, ingest_pdf_path
-from rag import cited_numbers, get_llm, is_refusal, link_citations, prepare, source_anchor, stream_answer
+from rag import (
+    cited_numbers,
+    get_llm,
+    is_refusal,
+    link_citations,
+    llm_limit_kind,
+    prepare,
+    source_anchor,
+    stream_answer,
+)
 from retrieval import KnowledgeBase, default_embeddings, default_reranker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -63,7 +73,9 @@ def kb() -> KnowledgeBase:
 def reset_session() -> None:
     if "kb" in st.session_state:
         st.session_state.kb.close()
-    for key in ("kb", "messages", "questions_asked", "sources_open"):
+    # questions_asked survives a reset on purpose: resetting must not refill the demo quota.
+    # The visitor's own key is dropped, so nothing of theirs outlives the reset.
+    for key in ("kb", "messages", "sources_open", "user_groq_key"):
         st.session_state.pop(key, None)
     # A new widget key is the only way to clear Streamlit's file uploader
     st.session_state.uploader_key = st.session_state.get("uploader_key", 0) + 1
@@ -78,6 +90,38 @@ st.session_state.setdefault("sources_open", {})
 
 if settings.reranker_enabled:
     warm_reranker()
+
+
+def own_key() -> str:
+    """The visitor's own Groq key, if they entered one. Lives only in session_state."""
+    return (st.session_state.get("user_groq_key") or "").strip()
+
+
+def quota_reached() -> bool:
+    return not own_key() and st.session_state.questions_asked >= settings.max_questions_per_session
+
+
+def redact(text: str) -> str:
+    key = own_key()
+    return text.replace(key, "***") if key else text
+
+
+QUOTA_MESSAGE = (
+    "🙂 You've used all {n} demo questions for this session. To keep going, add your own free "
+    "Groq key in the sidebar (console.groq.com). It stays in this browser session only."
+)
+LIMIT_MESSAGES = {
+    "rate": "⏳ The demo has hit its Groq rate limit. Try again in a minute, or use your own Groq key "
+            "in the sidebar.",
+    "daily": "⏳ Demo limit reached: the shared Groq key has used up its daily quota. Try again later "
+             "(the quota resets daily), or use your own Groq key in the sidebar.",
+    "auth": "🔑 The demo's Groq key was rejected. Please try again later.",
+}
+OWN_KEY_MESSAGES = {
+    "rate": "⏳ Your Groq key has hit its rate limit. Try again in a minute.",
+    "daily": "⏳ Your Groq key has used up its daily quota. Try again later.",
+    "auth": "🔑 Groq rejected this key. Check it in the sidebar (it should start with gsk_).",
+}
 
 
 def add_files(results) -> None:
@@ -128,6 +172,14 @@ with st.sidebar:
             st.markdown(f"- **{r.filename}** · {r.pages} pages · {len(r.chunks)} chunks")
 
     st.divider()
+    st.text_input(
+        "Use your own Groq key (optional)", type="password", key="user_groq_key", placeholder="gsk_…",
+        help="Kept only in this browser session's memory: never stored, logged or sent anywhere but Groq. "
+             "With your own key the demo question limit doesn't apply. Free keys: console.groq.com",
+    )
+    if not own_key():
+        left = max(settings.max_questions_per_session - st.session_state.questions_asked, 0)
+        st.caption(f"Demo questions left in this session: {left} of {settings.max_questions_per_session}")
     use_rr = st.toggle("Cross-encoder reranking", value=kb().use_reranker,
                        help="More precise ranking of the retrieved passages; adds ~0.3–1 s per question.")
     kb().use_reranker = use_rr
@@ -204,13 +256,36 @@ if not st.session_state.messages:
         if col.button(q, use_container_width=True):
             clicked = q
 
-prompt = st.chat_input("Ask a question about your documents…") or clicked
+if quota_reached():
+    st.info(QUOTA_MESSAGE.format(n=settings.max_questions_per_session))
+prompt = st.chat_input("Ask a question about your documents…", disabled=quota_reached()) or clicked
+
+cached = demo_cache.lookup(clicked, kb()) if clicked and prompt == clicked else None
+if cached is not None:
+    # Suggested question on the demo documents: pre-written answer, no LLM call, no quota used
+    text, chunks = cached
+    msg_idx = len(st.session_state.messages) + 1  # after the user message appended below
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+    with st.chat_message("assistant"):
+        st.markdown(answer_markdown(text, chunks, msg_idx))
+        cited = sorted(cited_numbers(text))
+        render_sources(chunks, set(cited), msg_idx)
+        meta = "⚡ cached demo answer · no LLM call"
+        st.caption(meta)
+    st.session_state.messages.append({"role": "assistant", "content": text, "meta": meta,
+                                      "chunks": chunks, "cited": cited})
+    prompt = None
+
 if prompt:
     prompt = prompt[: settings.max_question_chars]
-    if st.session_state.questions_asked >= settings.max_questions_per_session:
-        st.error("Question limit for this demo session reached. Reset the session to continue.")
+    if quota_reached():  # e.g. a suggested-question click after the quota is used up
+        st.info(QUOTA_MESSAGE.format(n=settings.max_questions_per_session))
         st.stop()
-    st.session_state.questions_asked += 1
+    counted = not own_key()  # questions on the visitor's own key don't use the demo quota
+    if counted:
+        st.session_state.questions_asked += 1
 
     history = [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages]
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -219,7 +294,7 @@ if prompt:
 
     with st.chat_message("assistant"):
         try:
-            llm = get_llm(streaming=True)
+            llm = get_llm(streaming=True, api_key=own_key() or None)
             t0 = time.perf_counter()
             with st.spinner("Searching documents…"):
                 prepared = prepare(prompt, kb(), history, llm)
@@ -251,6 +326,23 @@ if prompt:
         except OSError as exc:
             st.error(str(exc))
         except Exception as exc:
-            logging.exception("Answering failed")
-            st.error("Something went wrong while answering. Please try again in a moment.")
-            st.caption(f"{type(exc).__name__}: {exc}")
+            kind = llm_limit_kind(exc)
+            if kind is not None:
+                # Quota/limit problem, not a bug: friendly message, and the question is not counted
+                if counted:
+                    st.session_state.questions_asked -= 1
+                logging.warning("Groq %s limit/auth error (%s key)", kind, "own" if own_key() else "demo")
+                st.warning((OWN_KEY_MESSAGES if own_key() else LIMIT_MESSAGES)[kind])
+            else:
+                if own_key():  # no traceback: never risk the visitor's key in the logs
+                    logging.error("Answering failed: %s: %s", type(exc).__name__, redact(str(exc)))
+                else:
+                    logging.exception("Answering failed")
+                st.error("Something went wrong while answering. Please try again in a moment.")
+                st.caption(redact(f"{type(exc).__name__}: {exc}"))
+
+    # The input above was drawn before this question was counted: if it used the last demo
+    # question, rerun so the visitor sees the quota message and a disabled input right away.
+    # Outside the try block: st.rerun() works by raising, and the generic except must not eat it.
+    if counted and quota_reached():
+        st.rerun()
