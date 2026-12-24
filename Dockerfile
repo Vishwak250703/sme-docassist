@@ -1,4 +1,4 @@
-# SMEDocAssist — production image (local Docker + Hugging Face Spaces)
+# SMEDocAssist — self-host image (the public demo runs on Streamlit Community Cloud, without Docker)
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -6,16 +6,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/home/user/.cache/huggingface
 
-# HF Spaces runs containers as uid 1000 — never run the app as root
+# Never run the app as root
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
 
-# CPU-only PyTorch first: avoids ~2 GB of CUDA libraries we don't need
-RUN pip install --upgrade pip && \
-    pip install torch --index-url https://download.pytorch.org/whl/cpu
-
+# requirements.txt installs CPU-only PyTorch on Linux (no ~2 GB of CUDA libraries)
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --upgrade pip && \
+    pip install -r requirements.txt
 
 USER user
 

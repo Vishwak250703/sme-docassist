@@ -1,5 +1,18 @@
 # Runtime dependencies — pinned so builds are reproducible.
 # (v2's unpinned list let pip pick incompatible LangChain versions → Docker build failed.)
+
+# CPU-only PyTorch. Streamlit Community Cloud (Debian, ~2.7 GB RAM, no GPU), Docker and CI run
+# Linux, where the PyPI torch wheel pulls ~2 GB of CUDA libraries. The +cpu wheel comes straight
+# from the PyTorch CPU index as a direct URL, NOT via --extra-index-url: Community Cloud installs
+# with uv, and uv takes every package from the first index that has it, so an extra index made it
+# pull certifi 2022.12.7, requests 2.28.1 and urllib3 1.26.13 from the PyTorch index.
+# Windows/macOS PyPI wheels are already CPU-only. Other Linux platforms get the PyPI wheel.
+torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.11"
+torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.12"
+torch==2.15.0 ; sys_platform != "linux" or platform_machine != "x86_64" or python_version < "3.11" or python_version > "3.12"
+# ChromaDB needs sqlite3 >= 3.35; Debian 11 (Community Cloud) ships 3.34. src/sqlite_compat.py
+# swaps this in only when the built-in sqlite3 is too old.
+pysqlite3-binary==0.5.4 ; sys_platform == "linux" and platform_machine == "x86_64"
 langchain-core==0.3.86
 langchain-text-splitters==0.3.11
 langchain-groq==0.3.8
