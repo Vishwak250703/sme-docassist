@@ -74,17 +74,23 @@ def reasoning_kwargs(model: str) -> dict:
     return {}
 
 
-def get_llm(model: str | None = None, streaming: bool = False, fallback: bool = True) -> BaseChatModel:
-    """Groq chat model with timeout, retries and automatic fallback to a smaller model."""
+def get_llm(model: str | None = None, streaming: bool = False, fallback: bool = True,
+            api_key: str | None = None) -> BaseChatModel:
+    """Groq chat model with timeout, retries and automatic fallback to a smaller model.
+
+    api_key: a visitor's own Groq key (public demo). Falls back to GROQ_API_KEY. It is passed
+    straight to the client (which keeps it as a SecretStr) and never logged.
+    """
     from langchain_groq import ChatGroq
 
-    if not settings.groq_api_key:
+    key = (api_key or "").strip() or settings.groq_api_key
+    if not key:
         raise OSError("GROQ_API_KEY is missing. Add it to .env or the Space secrets.")
 
     def make(name: str) -> ChatGroq:
         return ChatGroq(
             model=name,
-            api_key=settings.groq_api_key,
+            api_key=key,
             temperature=0.0,
             timeout=settings.llm_timeout_s,
             max_retries=settings.llm_max_retries,
@@ -96,6 +102,30 @@ def get_llm(model: str | None = None, streaming: bool = False, fallback: bool = 
     if fallback and settings.llm_fallback_model and settings.llm_fallback_model != (model or settings.llm_model):
         return primary.with_fallbacks([make(settings.llm_fallback_model)])
     return primary
+
+
+_DAILY_RE = re.compile(r"per day|\bTPD\b|\bRPD\b|daily", re.IGNORECASE)
+
+
+def llm_limit_kind(exc: BaseException) -> str | None:
+    """Classify a Groq failure for a friendly UI message instead of a stack trace.
+
+    "daily": daily token/request quota (HTTP 429 mentioning TPD/RPD/"per day"),
+    "rate":  per-minute rate limit (HTTP 429), "auth": key rejected (HTTP 401), None: other.
+    The fallback model is tried first (Groq limits are per model), so this is what is left
+    when both models failed. Checks the exception chain, since LangChain may wrap SDK errors.
+    """
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+        text = str(exc)
+        if status == 429 or "rate_limit_exceeded" in text or type(exc).__name__ == "RateLimitError":
+            return "daily" if _DAILY_RE.search(text) else "rate"
+        if status == 401 or type(exc).__name__ == "AuthenticationError" or "invalid_api_key" in text:
+            return "auth"
+        exc = exc.__cause__ or exc.__context__
+    return None
 
 
 def format_context(chunks: list[RetrievedChunk]) -> str:

@@ -44,7 +44,8 @@ If the answer isn't in the documents, it says so instead of guessing.
 - **Follow-up questions.** "und 2024?" is rewritten into a standalone question using the chat history before searching.
 - **Refuses instead of hallucinating.** It gives a fixed "not in the documents" reply and ignores instructions hidden inside documents.
 - **Private per session.** Every browser session gets its own in-memory collection, deleted on reset.
-- **Built for a public demo.** File size, page and question limits, scanned-PDF detection, an LLM fallback model, retries and timeouts.
+- **Built for a public demo.** File size and page limits, scanned-PDF detection, an LLM fallback model, retries and timeouts.
+- **Quota guard.** Each session gets `MAX_QUESTIONS_PER_SESSION` (default 5) LLM-answered questions on the shared key, and resetting doesn't refill them. Visitors can add their own Groq key in the sidebar: it's kept only in the browser session, never stored or logged, and lifts the cap. Groq rate-limit and daily-limit errors show a friendly "demo limit reached" message instead of an error. The suggested-question buttons are answered from pre-written cached answers on the demo documents, with no LLM call.
 - **One-click demo.** Two fictional company documents are bundled, so you can try it without uploading anything.
 
 ## Architecture
@@ -169,11 +170,11 @@ docker compose up --build     # http://localhost:8501
 ## Tests
 
 ```powershell
-pytest -q        # 52 tests, fully offline (fake embeddings + fake LLM), ~15 s
+pytest -q        # 71 tests, fully offline (fake embeddings + fake LLM), ~1 min
 ruff check .
 ```
 
-The tests cover page-aware ingestion, section paths (synthetic KfW-style PDF with a running header, a big-number callout and a figure caption; PDF outlines; the title-only fallback), page labels, oversized, corrupt and scanned PDFs, RRF math, BM25 exact-code matching, reranking, **session isolation**, deduplication, citation parsing and linking, answer-language control, the eval's scope check, follow-up condensing, graceful LLM failure, and a full Streamlit UI flow (sources open by default, panel state across reruns, reranker warm-up).
+The tests cover page-aware ingestion, section paths (synthetic KfW-style PDF with a running header, a big-number callout and a figure caption; PDF outlines; the title-only fallback), page labels, oversized, corrupt and scanned PDFs, RRF math, BM25 exact-code matching, reranking, **session isolation**, deduplication, citation parsing and linking, answer-language control, the eval's scope check, follow-up condensing, graceful LLM failure, the demo quota guard (cap, own key never logged, friendly Groq limit messages, cached demo answers checked against the PDFs), and a full Streamlit UI flow (sources open by default, panel state across reruns, reranker warm-up).
 
 ## Project structure
 

@@ -1,0 +1,21 @@
+{
+  "_comment": "Answers for the suggested-question buttons, served without an LLM call when the demo documents are loaded. [n] refers to the n-th entry of 'sources' (file + physical page). tests/test_demo_cache.py checks every figure against the cited page, so regenerate these if the demo PDFs change.",
+  "answers": {
+    "Wie hoch war der Umsatz 2025?": {
+      "answer": "Die Umsatzerlöse 2025 betrugen 48,6 Mio. € [1]. Das ist ein Plus von 12,8 % gegenüber dem Vorjahr (43,1 Mio. €) [1].",
+      "sources": [{"source": "Havelwerk_Geschaeftsbericht_2025.pdf", "page": 2}]
+    },
+    "Which segment generated the most revenue?": {
+      "answer": "Medical technology (Medizintechnik) generated the most revenue: 21,9 Mio. €, or 45 % of total revenue [1]. It was followed by rail transport (Schienenverkehr) with 15,6 Mio. € and industrial automation (Industrieautomation) with 11,1 Mio. € [1].",
+      "sources": [{"source": "Havelwerk_Geschaeftsbericht_2025.pdf", "page": 3}]
+    },
+    "Wie viele Tage Homeoffice sind erlaubt?": {
+      "answer": "Mitarbeitende in Bürofunktionen können bis zu zwei Tage pro Woche im Homeoffice arbeiten [1]. In der Fertigung ist Homeoffice aus betrieblichen Gründen nicht möglich [1].",
+      "sources": [{"source": "Havelwerk_Mitarbeiterhandbuch_2026.pdf", "page": 3}]
+    },
+    "Was ist die Projektnummer des neuen Bearbeitungszentrums?": {
+      "answer": "Die Projektnummer lautet HW-2025-0815 [1]. Es handelt sich um ein Fünf-Achs-Bearbeitungszentrum in Halle 3, das im September 2025 in Betrieb genommen wurde [1].",
+      "sources": [{"source": "Havelwerk_Geschaeftsbericht_2025.pdf", "page": 4}]
+    }
+  }
+}

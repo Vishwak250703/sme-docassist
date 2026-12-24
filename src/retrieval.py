@@ -154,6 +154,11 @@ class KnowledgeBase:
     def is_empty(self) -> bool:
         return not self._docs
 
+    def first_chunk(self, source: str, page: int) -> Document | None:
+        """First indexed chunk of a file's physical page (used by the cached demo answers)."""
+        return next((d for d in self._docs.values()
+                     if d.metadata.get("source") == source and d.metadata.get("page") == page), None)
+
     # ── Reading ────────────────────────────────────────────────────────────────
     def _vector_ids(self, query: str, n: int) -> list[str]:
         hits = self.store.similarity_search(query, k=min(n, self.chunk_count))

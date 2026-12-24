@@ -149,3 +149,30 @@ def test_link_citations():
     assert linked == ("A [\\[1\\]](#src-4-1), B [\\[1\\]](#src-4-1)[\\[3\\]](#src-4-3), "
                       "C [9][\\[2\\]](#src-4-2).")  # [9] is not a retrieved source → left as text
     assert rag.link_citations(linked, "src-4", {1, 2, 3}) == linked  # idempotent
+
+
+def test_llm_limit_kind():
+    import groq
+    import httpx
+
+    def err(status, msg):
+        resp = httpx.Response(status, request=httpx.Request("POST", "https://api.groq.com"))
+        return {429: groq.RateLimitError, 401: groq.AuthenticationError}[status](msg, response=resp, body=None)
+
+    assert rag.llm_limit_kind(err(429, "Rate limit reached on tokens per day (TPD)")) == "daily"
+    assert rag.llm_limit_kind(err(429, "Rate limit reached on requests per minute (RPM)")) == "rate"
+    assert rag.llm_limit_kind(err(401, "Invalid API Key")) == "auth"
+    try:  # wrapped by another layer
+        raise RuntimeError("chain failed") from err(429, "tokens per minute")
+    except RuntimeError as wrapped:
+        assert rag.llm_limit_kind(wrapped) == "rate"
+    assert rag.llm_limit_kind(ValueError("bad input")) is None
+
+
+def test_get_llm_uses_visitor_key(monkeypatch):
+    import dataclasses
+
+    monkeypatch.setattr(rag, "settings", dataclasses.replace(rag.settings, groq_api_key=""))
+    llm = rag.get_llm(api_key="  gsk_visitor  ", fallback=False)
+    assert llm.groq_api_key.get_secret_value() == "gsk_visitor"
+    assert "gsk_visitor" not in repr(llm)  # SecretStr: not exposed in repr/logs

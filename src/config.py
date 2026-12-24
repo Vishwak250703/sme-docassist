@@ -70,7 +70,9 @@ class Settings:
     max_file_mb: int = int(os.getenv("MAX_FILE_MB", "20"))
     max_files: int = int(os.getenv("MAX_FILES", "5"))
     max_pages_per_file: int = int(os.getenv("MAX_PAGES_PER_FILE", "300"))
-    max_questions_per_session: int = int(os.getenv("MAX_QUESTIONS_PER_SESSION", "40"))
+    # LLM-answered questions per browser session on the shared key. Cached demo answers and
+    # questions asked with the visitor's own Groq key don't count.
+    max_questions_per_session: int = int(os.getenv("MAX_QUESTIONS_PER_SESSION", "5"))
     max_question_chars: int = int(os.getenv("MAX_QUESTION_CHARS", "1000"))
     history_turns: int = int(os.getenv("HISTORY_TURNS", "3"))
 
