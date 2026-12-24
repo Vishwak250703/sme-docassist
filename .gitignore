@@ -28,3 +28,6 @@ data/raw/*.pdf
 eval/answers.json
 .ruff_cache/
 .pytest_cache/
+
+# Streamlit secrets (GROQ_API_KEY for local runs / Community Cloud): never commit
+.streamlit/secrets.toml

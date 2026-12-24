@@ -11,3 +11,4 @@ eval
 screenshots
 *.md
 !README.md
+.streamlit/secrets.toml
